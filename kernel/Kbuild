@@ -1,0 +1,156 @@
+novaroot-objs := core/init.o
+
+novaroot-objs += feature/kernel_umount.o
+novaroot-objs += feature/sulog.o
+novaroot-objs += feature/sucompat.o
+
+novaroot-objs += hook/lsm_hook.o
+novaroot-objs += hook/setuid_hook.o
+novaroot-objs += hook/syscall_event_bridge.o
+novaroot-objs += hook/syscall_hook_manager.o
+novaroot-objs += hook/tp_marker.o
+ifeq ($(CONFIG_ARM64),y)
+novaroot-objs += hook/arm64/patch_memory.o
+novaroot-objs += hook/arm64/syscall_hook.o
+else ifeq ($(CONFIG_X86_64),y)
+novaroot-objs += hook/x86_64/patch_memory.o
+novaroot-objs += hook/x86_64/syscall_hook.o
+endif
+
+novaroot-objs += infra/file_wrapper.o
+novaroot-objs += infra/event_queue.o
+novaroot-objs += infra/seccomp_cache.o
+novaroot-objs += infra/su_mount_ns.o
+novaroot-objs += infra/symbol_resolver.o
+
+ifneq ($(CONFIG_NOVA_DISABLE_MANAGER),y)
+novaroot-objs += manager/apk_sign.o
+novaroot-objs += manager/pkg_observer.o
+novaroot-objs += manager/throne_tracker.o
+endif
+
+novaroot-objs += policy/allowlist.o
+novaroot-objs += policy/app_profile.o
+novaroot-objs += policy/feature.o
+
+novaroot-objs += runtime/boot_event.o
+novaroot-objs += runtime/novad_integration.o
+
+novaroot-objs += selinux/selinux.o
+novaroot-objs += selinux/rules.o
+novaroot-objs += selinux/sepolicy.o
+
+novaroot-objs += sulog/event.o
+novaroot-objs += sulog/fd.o
+
+novaroot-objs += supercall/dispatch.o
+novaroot-objs += supercall/perm.o
+novaroot-objs += supercall/supercall.o
+
+novaroot-objs += feature/adb_root.o
+
+novaroot-objs += feature/selinux_hide.o
+
+ifdef KBUILD_EXTMOD
+ifeq ($(CONFIG_NOVA_DISABLE_MANAGER),y)
+ccflags-y += -DCONFIG_NOVA_DISABLE_MANAGER=1
+endif
+ifeq ($(CONFIG_NOVA_DISABLE_POLICY),y)
+ccflags-y += -DCONFIG_NOVA_DISABLE_POLICY=1
+endif
+ifeq ($(CONFIG_NOVA_DEBUG),y)
+ccflags-y += -DCONFIG_NOVA_DEBUG=1
+endif
+ifeq ($(CONFIG_NOVA_X86_PATCH_SYSCALL_DISPATCHER),y)
+ccflags-y += -DCONFIG_NOVA_X86_PATCH_SYSCALL_DISPATCHER=1
+endif
+endif
+
+ccflags-y += -I$(srctree)/security/selinux -I$(srctree)/security/selinux/include
+ccflags-y += -I$(objtree)/security/selinux -include $(srctree)/include/uapi/asm-generic/errno.h
+
+ifeq ($(filter /%,$(src)),)
+NOVA_KERNEL_DIR := $(srctree)/$(src)
+else
+NOVA_KERNEL_DIR := $(src)
+endif
+
+ccflags-y += -I$(NOVA_KERNEL_DIR) -I$(NOVA_KERNEL_DIR)/include
+
+obj-$(CONFIG_NOVA) += novaroot.o
+
+MDIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+
+# Workaround bazel
+# https://github.com/tiann/NovaRoot/pull/316#issuecomment-1479043219
+GIT := $(shell PATH="$$PATH":/usr/bin:/usr/local/bin which git)
+ifneq ($(GIT),)
+# Check if this is a git repository
+# Try to detect Git repo intelligently
+GIT_ROOT := $(shell cd $(MDIR) && $(GIT) rev-parse --show-toplevel 2>/dev/null)
+ifneq ($(GIT_ROOT),)
+KERNEL_GIT_ROOT := $(shell cd $(srctree) && $(GIT) rev-parse --show-toplevel 2>/dev/null)
+ifneq ($(GIT_ROOT),$(KERNEL_GIT_ROOT))
+# Only set version if it's a different repo from kernel
+$(shell cd $(GIT_ROOT) && [ -f .git/shallow ] && $(GIT) fetch --unshallow 2>/dev/null || true)
+NOVA_GIT_VERSION := $(shell cd $(GIT_ROOT) && $(GIT) rev-list --count HEAD 2>/dev/null)
+NOVA_GIT_VERSION_VALID := 1
+$(info -- NovaRoot: Git repo detected at $(GIT_ROOT))
+endif
+endif
+else
+$(warning -- NovaRoot: Git not detected, make sure git is installed in your PATH!)
+endif
+
+
+# Calculate version if git version is available
+ifdef NOVA_GIT_VERSION_VALID
+# nova_version: major * 10000 + git version + 200 for historical reasons
+$(eval NOVA_VERSION=$(shell expr 30000 + $(NOVA_GIT_VERSION)))
+$(info -- NovaRoot version: $(NOVA_VERSION))
+ccflags-y += -DNOVA_VERSION=$(NOVA_VERSION)
+else
+# If there is no .git directory, use default version
+$(warning "NOVA_GIT_VERSION not defined! It is better to make NovaRoot a git repository!")
+ccflags-y += -DNOVA_VERSION=16
+endif
+
+NOVA_NEW_DCACHE_FLUSH := $(shell grep -q __flush_dcache_area $(srctree)/arch/arm64/include/asm/cacheflush.h ; echo $$?)
+$(info -- NOVA_NEW_DCACHE_FLUSH: $(NOVA_NEW_DCACHE_FLUSH))
+
+
+ifndef NOVA_EXPECTED_SIZE
+NOVA_EXPECTED_SIZE := 0x033b
+endif
+
+ifndef NOVA_EXPECTED_HASH
+NOVA_EXPECTED_HASH := c371061b19d8c7d7d6133c6a9bafe198fa944e50c1b31c9d8daa8d7f1fc2d2d6
+endif
+
+ifdef NOVA_MANAGER_PACKAGE
+ccflags-y += -DNOVA_MANAGER_PACKAGE=\"$(NOVA_MANAGER_PACKAGE)\"
+$(info -- NovaRoot Manager package name: $(NOVA_MANAGER_PACKAGE))
+endif
+
+$(info -- NovaRoot Manager signature size: $(NOVA_EXPECTED_SIZE))
+$(info -- NovaRoot Manager signature hash: $(NOVA_EXPECTED_HASH))
+
+ccflags-y += -DEXPECTED_SIZE=$(NOVA_EXPECTED_SIZE)
+ccflags-y += -DEXPECTED_HASH=\"$(NOVA_EXPECTED_HASH)\"
+
+ifdef NOVA_EXPECTED_SIZE2
+ifndef NOVA_EXPECTED_HASH2
+$(error NOVA_EXPECTED_HASH2 must be set when NOVA_EXPECTED_SIZE2 is set)
+endif
+ccflags-y += -DEXPECTED_SIZE2=$(NOVA_EXPECTED_SIZE2)
+ccflags-y += -DEXPECTED_HASH2=\"$(NOVA_EXPECTED_HASH2)\"
+$(info -- NovaRoot Manager signature size2: $(NOVA_EXPECTED_SIZE2))
+$(info -- NovaRoot Manager signature hash2: $(NOVA_EXPECTED_HASH2))
+endif
+
+ccflags-y += -DNOVA_NEW_DCACHE_FLUSH=$(NOVA_NEW_DCACHE_FLUSH)
+
+ccflags-y += -Wno-strict-prototypes -Wno-int-conversion -Wno-gcc-compat -Wno-missing-prototypes
+ccflags-y += -Wno-declaration-after-statement -Wno-unused-function
+
+# Keep a new line here!! Because someone may append config

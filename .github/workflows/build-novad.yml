@@ -1,0 +1,66 @@
+name: Build novad
+on:
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+      pack_lkm:
+        required: false
+        type: boolean
+        default: false
+      pack_novainit:
+        required: false
+        type: boolean
+        default: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: Download artifacts
+      uses: actions/download-artifact@v8
+    
+    - name: Prepare LKM files
+      if: ${{ inputs.pack_lkm }}
+      run: |
+        cp android*-lkm/*_novaroot.ko ./userspace/novad/bin/aarch64/
+    
+    - name: Prepare novainit
+      if: ${{ inputs.pack_novainit }}
+      run: |
+        mv novainit/*/release/novainit ./userspace/novad/bin/aarch64/
+        
+    - name: Setup rustup
+      run: |
+        rustup update stable
+        rustup target add ${{ inputs.target }}
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: userspace/novad
+        cache-targets: false
+
+    - uses: nttld/setup-ndk@v1
+      id: setup-ndk
+      with:
+        ndk-version: r29
+
+    - name: Build novad
+      env:
+        ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+      run: |
+        if [ "${{ github.event_name }}" = "pull_request" ]; then
+          export NOVA_PACKAGE_NAME="me.novaroot.app.pr"
+        fi
+        source .github/scripts/setup-rust-build.sh ${{ inputs.target }} 26
+        cargo build --target $TRIPLE --release --manifest-path ./userspace/novad/Cargo.toml
+
+    - name: Upload novad artifact
+      uses: actions/upload-artifact@v7
+      with:
+        name: novad-${{ inputs.target }}
+        path: target/${{ inputs.target }}/release/novad

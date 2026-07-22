@@ -1,0 +1,43 @@
+---
+name: Build Issue
+about: Report a compilation or build problem
+title: "[BUILD] "
+labels: ["build", "triage"]
+assignees: []
+---
+
+## Build Environment
+
+- **OS**: <!-- e.g. Ubuntu 24.04 -->
+- **Rust version**: <!-- `rustc --version` -->
+- **NDK version**: <!-- e.g. r27c -->
+- **Kernel source**: <!-- e.g. android15-6.6 -->
+
+## Component
+
+<!-- Which component fails to build? -->
+- [ ] Kernel module (`kernel/`)
+- [ ] novad (`userspace/novad/`)
+- [ ] novainit (`userspace/novainit/`)
+- [ ] Manager app (`manager/`)
+- [ ] JS library (`js/`)
+
+## Error Output
+
+<details>
+<summary>Build log</summary>
+
+```
+Paste the error output here
+```
+</details>
+
+## Build Command Used
+
+```bash
+# What command did you run?
+```
+
+## Additional Context
+
+<!-- Any other information. -->

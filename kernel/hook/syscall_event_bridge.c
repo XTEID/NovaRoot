@@ -1,0 +1,114 @@
+#include "linux/compiler.h"
+#include "linux/cred.h"
+#include "linux/jump_label.h"
+#include "linux/printk.h"
+#include "selinux/selinux.h"
+#include <asm/syscall.h>
+#include <linux/ptrace.h>
+#include <linux/static_key.h>
+
+#include "arch.h"
+#include "klog.h" // IWYU pragma: keep
+#include "hook/tp_marker.h"
+#include "feature/sucompat.h"
+#include "hook/setuid_hook.h"
+#include "policy/app_profile.h"
+#include "runtime/novad.h"
+#include "sulog/event.h"
+#include "hook/syscall_hook.h"
+#include "hook/syscall_event_bridge.h"
+#include "feature/adb_root.h"
+
+static int nova_handle_init_mark_tracker(const char __user **filename_user)
+{
+    char path[64];
+    unsigned long addr;
+    const char __user *fn;
+    long ret;
+
+    if (unlikely(!filename_user))
+        return 0;
+
+    addr = untagged_addr((unsigned long)*filename_user);
+    fn = (const char __user *)addr;
+    ret = strncpy_from_user(path, fn, sizeof(path));
+    if (ret < 0)
+        return 0;
+
+    path[sizeof(path) - 1] = '\0';
+    if (unlikely(strcmp(path, NOVAD_PATH) == 0)) {
+        pr_info("hook_manager: escape to root for init executing novad: %d\n", current->pid);
+        escape_to_root_for_init();
+    } else if (likely(strstr(path, "/app_process") == NULL && strstr(path, "/adbd") == NULL)) {
+        pr_info("hook_manager: unmark %d exec %s\n", current->pid, path);
+        nova_clear_task_tracepoint_flag_if_needed(current);
+    }
+
+    return 0;
+}
+
+long __nocfi nova_hook_newfstatat(int orig_nr, const struct pt_regs *regs)
+{
+    if (!nova_su_compat_enabled)
+        return nova_syscall_table[orig_nr](regs);
+
+    return nova_handle_stat_sucompat(orig_nr, (struct pt_regs *)regs);
+}
+
+long __nocfi nova_hook_faccessat(int orig_nr, const struct pt_regs *regs)
+{
+    if (!nova_su_compat_enabled)
+        return nova_syscall_table[orig_nr](regs);
+
+    return nova_handle_faccessat_sucompat(orig_nr, (struct pt_regs *)regs);
+}
+
+DEFINE_STATIC_KEY_TRUE(novad_execve_key);
+
+void nova_stop_novad_execve_hook()
+{
+    static_branch_disable(&novad_execve_key);
+}
+
+long __nocfi nova_hook_execve(int orig_nr, const struct pt_regs *regs)
+{
+    const char __user **filename_user = (const char __user **)&PT_REGS_PARM1(regs);
+    const char __user *const __user *argv_user = (const char __user *const __user *)PT_REGS_PARM2(regs);
+    bool current_is_init = is_init(current_cred());
+    struct nova_sulog_pending_event *pending_root_execve = NULL;
+    long ret;
+
+    if (static_branch_unlikely(&novad_execve_key))
+        nova_execve_hook_novad(regs);
+
+    if (current_euid().val == 0)
+        pending_root_execve = nova_sulog_capture_root_execve(*filename_user, argv_user, GFP_KERNEL);
+
+    if (current->pid != 1 && current_is_init) {
+        nova_handle_init_mark_tracker(filename_user);
+        ret = nova_adb_root_handle_execve((struct pt_regs *)regs);
+        if (ret) {
+            pr_err("adb root failed: %ld\n", ret);
+        }
+    } else if (nova_su_compat_enabled) {
+        ret = nova_handle_execve_sucompat(filename_user, orig_nr, (struct pt_regs *)regs);
+        nova_sulog_emit_pending(pending_root_execve, ret, GFP_KERNEL);
+        return ret;
+    }
+
+    ret = nova_syscall_table[orig_nr](regs);
+    nova_sulog_emit_pending(pending_root_execve, ret, GFP_KERNEL);
+    return ret;
+}
+
+long __nocfi nova_hook_setresuid(int orig_nr, const struct pt_regs *regs)
+{
+    uid_t old_uid = current_uid().val;
+    long ret = nova_syscall_table[orig_nr](regs);
+
+    if (ret < 0)
+        return ret;
+
+    nova_handle_setresuid(old_uid, current_uid().val);
+    return ret;
+}

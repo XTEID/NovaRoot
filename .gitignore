@@ -1,0 +1,28 @@
+# Build artifacts
+/target/
+/manager/.gradle/
+/manager/app/build/
+/manager/local.properties
+/manager/app/src/main/jniLibs/arm64-v8a/libnovad.so
+
+# Kernel build
+/kernel/**/*.ko
+/kernel/check_symbol
+/kernel/out/
+/kernel/compile_commands.json
+
+# JS build
+/node_modules/
+/js/dist/
+
+# IDE
+/.idea/
+/.vscode/
+*.iml
+.DS_Store
+
+# Cargo lock (binary project)
+Cargo.lock
+
+# Generated bindings
+/userspace/novad/src/nova_uapi.rs

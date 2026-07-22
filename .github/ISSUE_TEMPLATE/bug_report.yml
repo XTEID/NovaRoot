@@ -1,0 +1,59 @@
+---
+name: Bug Report
+about: Report a functional bug in NovaRoot
+title: "[BUG] "
+labels: ["bug", "triage"]
+assignees: []
+---
+
+## Describe the Bug
+
+<!-- A clear description of what the bug is. -->
+
+## Steps to Reproduce
+
+1.
+2.
+3.
+
+## Expected Behavior
+
+<!-- What you expected to happen. -->
+
+## Actual Behavior
+
+<!-- What actually happened. -->
+
+## Environment
+
+- **Device**: <!-- e.g. Pixel 7 Pro -->
+- **Android version**: <!-- e.g. Android 15 -->
+- **Kernel version**: <!-- e.g. 6.6.x -->
+- **KMI**: <!-- e.g. android15-6.6 -->
+- **NovaRoot version**: <!-- run `novad --version` -->
+- **Runtime mode**: <!-- built-in / LKM / late-load / magica -->
+
+## Logs
+
+<!-- Attach relevant logs from /data/adb/nova/log/ or dmesg -->
+<!-- For boot issues, include kmsg/dmesg output -->
+
+<details>
+<summary>dmesg (NovaRoot related)</summary>
+
+```
+Paste output of: dmesg | grep -i nova
+```
+</details>
+
+<details>
+<summary>novad log</summary>
+
+```
+Paste output of: cat /data/adb/nova/log/novad.log
+```
+</details>
+
+## Additional Context
+
+<!-- Any other information, screenshots, or context. -->

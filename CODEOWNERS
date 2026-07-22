@@ -1,0 +1,19 @@
+# Repository maintainers
+# Reviewers are automatically requested for changes in these paths
+
+* @XTEID
+
+# Kernel module
+/kernel/ @XTEID
+
+# Userspace daemon
+/userspace/ @XTEID
+
+# Manager app
+/manager/ @XTEID
+
+# UAPI headers (kernel ↔ userspace contract)
+/uapi/ @XTEID
+
+# CI/CD
+/.github/workflows/ @XTEID
